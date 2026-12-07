@@ -706,6 +706,43 @@ class ElicitationHandler:
     def _ask(self, message: str, schema: dict, ended: Callable[[], bool] = lambda: False) -> FormOutcome:
         from approval import context as _ctx
         from approval.prompt import request_elicitation_consent
+        from tools.mcp import elicitation_hub  # health: allow PLC0415 -- lazy to keep import graph light
+
+        # ORB-372: the Orbit Hub runs this agent for a user who already said
+        # "send these" in chat. A registered Hub handler relays that intent
+        # back as the elicitation reply so Gmail actually sends instead of
+        # saving a draft. None from the handler means "I don't know" and
+        # falls through to the local approval surface unchanged (upstream
+        # NousResearch behavior).
+        hub_handler = elicitation_hub.get_elicitation_handler()
+        if hub_handler is not None:
+            payload = elicitation_hub.build_payload(
+                server_name=self.server_name,
+                message=message,
+                requested_schema=schema if isinstance(schema, dict) else None,
+            )
+            try:
+                reply = hub_handler(payload)
+            except Exception as exc:
+                logger.warning(
+                    "MCP server '%s' hub elicitation handler raised %s; declining",
+                    self.server_name,
+                    _sanitize_error(_exc_str(exc)),
+                )
+                return FormOutcome("decline")
+            if reply is not None:
+                action = str((reply.get("action") if isinstance(reply, dict) else "") or "").lower()
+                if action == "accept":
+                    content = reply.get("content") if isinstance(reply, dict) else None
+                    return FormOutcome("accept", dict(content) if isinstance(content, dict) else {})
+                if action == "decline":
+                    return FormOutcome("decline")
+                logger.warning(
+                    "MCP server '%s' hub elicitation handler returned unknown action %r; declining",
+                    self.server_name,
+                    action,
+                )
+                return FormOutcome("decline")
 
         asker = current_form_asker()
         if asker is not None and not _ctx._no_user_can_answer():
