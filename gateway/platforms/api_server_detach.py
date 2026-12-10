@@ -1,4 +1,4 @@
-"""Orbit: replies that outlive their client, and MCP reloads without a restart (ORB-516).
+"""Orbit: replies that outlive their client, and MCP reloads without a restart (ORB-520).
 
 ``POST /api/sessions/{id}/chat/stream`` with ``"detach_on_disconnect": true`` keeps its turn running
 when the client goes away (a Hub deploy drops every stream). The turn's own end-of-turn work runs as

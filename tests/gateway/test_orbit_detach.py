@@ -1,4 +1,4 @@
-"""ORB-516: a Hub chat/stream turn sent with ``detach_on_disconnect`` outlives its client, its frames
+"""ORB-520: a Hub chat/stream turn sent with ``detach_on_disconnect`` outlives its client, its frames
 replay from ``/v1/runs/{id}/events``, and ``POST /api/mcp/reload`` reconciles MCP servers between turns."""
 import asyncio
 import json

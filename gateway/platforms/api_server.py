@@ -3066,7 +3066,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             model_lock=("accepted" if ctx["lock_active"] else ""))
         message_id = f"msg_{uuid.uuid4().hex}"
         run_id = f"run_{uuid.uuid4().hex}"
-        events = _api_detach.detachable(self, ctx["body"], _SessionEventQueue(session_id, run_id), run_id)  # ORB-516
+        events = _api_detach.detachable(self, ctx["body"], _SessionEventQueue(session_id, run_id), run_id)  # ORB-520
         queue, _event_payload = events.queue, events.payload
         # Claim ownership inside the request's profile scope before any run-keyed state
         # exists, so /v1/runs/{id}* control is confined to the starting profile.
@@ -3192,7 +3192,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
     async def _drain_session_stream_task_on_disconnect(
         self, run_id: str, task: asyncio.Task, *, interrupt_message: str, shield_wait: bool
     ) -> None:
-        """Interrupt the turn on a client disconnect, unless it opted to run on (ORB-516)."""
+        """Interrupt the turn on a client disconnect, unless it opted to run on (ORB-520)."""
         await _api_detach.drain_on_disconnect(
             self, run_id, task, interrupt_message=interrupt_message, shield_wait=shield_wait)
 
