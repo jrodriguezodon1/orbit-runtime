@@ -563,6 +563,24 @@ def _manual_run_completion(
     }
 
 
+def _background_delivery_available() -> bool:
+    """Whether a detached run's completion has a durable consumer: push delivery, or a declared
+    server-history consumer with a resumable session id. Same resolution as delegate_task's
+    background mode; falls back to the push-only check if that resolver cannot load."""
+    try:
+        from agent.subagents.background import _current_origin_session_id
+        from agent.subagents.batch import _resolve_async_wake_sid
+        from gateway.session_context import session_history_delivery_supported
+        return _resolve_async_wake_sid(
+            _current_origin_session_id(), session_history_delivery_supported()) is not None
+    except Exception:
+        try:
+            from gateway.session_context import async_delivery_supported
+            return async_delivery_supported()
+        except Exception:
+            return True
+
+
 def _try_dispatch_background_run(
     job: dict[str, Any], session_id: Optional[str] = None, extra_prompt: Optional[str] = None,
 ) -> Optional[dict[str, Any]]:
@@ -579,13 +597,12 @@ def _try_dispatch_background_run(
     # below, and this is the only moment it heals a stale claim left by a killed prior run (#113923).
     _reap_stale_executions(job_name)
 
-    # Finite sessions cannot route a detached result back after the turn ends (delegate_task's gate).
-    try:
-        from gateway.session_context import async_delivery_supported
-        if not async_delivery_supported():
-            return None
-    except Exception:
-        pass
+    # Finite sessions cannot route a detached result back after the turn ends: delegate_task's own gate,
+    # so both rails agree. An api_server turn has push off but may declare a server-history consumer
+    # (the Hub does); its completion is then persisted for the next client turn instead of running the
+    # whole job inline and blocking the chat until the tool timeout (ORB-535).
+    if not _background_delivery_available():
+        return None
 
     # Routing capture BEFORE the claim: no routable session = no durable consumer for a detached
     # completion, so don't claim-and-dispatch (direct callers like `hermes cron run` exit right after).
