@@ -48,6 +48,8 @@ class _MirrorQueue(asyncio.Queue):
                 self.adapter._run_streams_created[self.run_id] = time.time()
         else:
             name, payload = item
+            # The log's seq IS the frame's chat-stream seq, so a client's last seen ``seq`` is its cursor.
+            self.stream.next_seq = payload.get("seq", self.stream.next_seq)
             self.stream.put_nowait({"event": name, **payload})
         if self.local:
             super().put_nowait(item)
@@ -60,7 +62,7 @@ def detachable(adapter: Any, body: Any, events: Any, run_id: str) -> Any:
     from gateway.platforms.api_server_runs import _RunStream
     stream = adapter._run_streams[run_id] = _RunStream()
     stream.backlog = deque(maxlen=DETACHED_BACKLOG)
-    stream.next_seq = 1  # log seq == the chat stream's ``seq`` (both count from 1, frame by frame)
+    stream.next_seq = stream.first_seq = 1  # log seq == the chat stream's ``seq`` (both count from 1)
     adapter._run_streams_created[run_id] = _NEVER_SWEPT
     events.queue = _MirrorQueue(adapter, run_id, stream)
     adapter.__dict__.setdefault("_detached_run_queues", {})[run_id] = events.queue

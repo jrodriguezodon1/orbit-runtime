@@ -211,7 +211,7 @@ class _RunStream:
         self.backlog: deque[tuple[int, Optional[dict[str, Any]]]] = deque(
             maxlen=self.BACKLOG_LIMIT
         )
-        self.next_seq = 0
+        self.next_seq = self.first_seq = 0  # a detached chat stream's log counts from 1 (ORB-520)
         self.terminal = False
 
     def put_nowait(self, event: Optional[dict[str, Any]]) -> None:
@@ -1348,7 +1348,8 @@ async def _handle_run_events(self, request: web.Request, *, _api_server) -> web.
         # event (e.g. before `approval.request`) sees no bytes and fetch()/EventSource never
         # resolve. A comment frame is ignored by every conforming SSE consumer.
         await _write(b": open\n\n")
-        if replay and replay[0][0] > last_seq + 1:
+        # A log may count from ``first_seq`` (a detached chat stream's from 1, ORB-520): not a truncation.
+        if replay and replay[0][0] > max(last_seq + 1, stream.first_seq):
             truncation = _run_event(
                 run_id,
                 "replay.truncated",

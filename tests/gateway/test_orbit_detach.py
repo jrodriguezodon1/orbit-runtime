@@ -49,11 +49,13 @@ async def _detached_turn_after_disconnect(api, owner, body):
     async with TestClient(TestServer(app)) as client:
         response = await client.post('/api/sessions/hub-chat/chat/stream', json=body,
                                      headers={**AUTH, 'Accept': 'text/event-stream'})
-        run_id = None
+        run_id, seen = None, []
         while run_id is None:
             line = (await response.content.readline()).decode()
             if line.startswith('data: ') and '"run_id"' in line:
-                run_id = json.loads(line[6:])['run_id']
+                seen.append(json.loads(line[6:]))
+                run_id = seen[0]['run_id']
+        assert seen[0]['seq'] == 1 and seen[0].get('user_message'), seen  # run.started: the first frame, seq 1
         response.close()  # the Hub restarts: its stream drops mid-turn
         await asyncio.sleep(0.2)  # health: allow HX013 -- the server must see the Hub's socket close before the turn writes again
         gate.set()
@@ -66,6 +68,10 @@ async def _detached_turn_after_disconnect(api, owner, body):
         events = None
         if run_id in api._run_streams:
             events = _frames(await (await client.get(f'/v1/runs/{run_id}/events?last_seq=1', headers=AUTH)).text())
+            everything = _frames(await (await client.get(f'/v1/runs/{run_id}/events', headers=AUTH)).text())
+            # The log replays the same frames with the same seq the chat stream stamped: run.started first.
+            assert everything[0]['event'] == 'run.started' and everything[0]['seq'] == 1
+            assert [e['seq'] for e in everything] == list(range(1, len(everything) + 1))
     return run_id, status, events
 
 
@@ -159,3 +165,13 @@ async def test_mcp_reload_waits_for_running_turns(api, monkeypatch):
     running[0] = 0
     await asyncio.wait_for(api.__dict__['_mcp_reload_pending'], 5)
     assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_capabilities_advertise_detach_and_mcp_reload(api):
+    app = web.Application()
+    app.router.add_get('/v1/capabilities', api._handle_capabilities)
+    async with TestClient(TestServer(app)) as client:
+        data = await (await client.get('/v1/capabilities')).json()
+    assert data['features']['chat_stream_detach'] is True and data['features']['mcp_reload'] is True
+    assert data['endpoints']['mcp_reload'] == {'method': 'POST', 'path': '/api/mcp/reload'}

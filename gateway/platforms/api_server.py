@@ -51,7 +51,7 @@ _STATIC_FEATURE_FLAGS = {
     "run_approval_response": True, "tool_progress_events": True, "approval_events": True,
     "session_resources": True, "model_options": True, "session_chat": True,
     "session_chat_streaming": True, "session_fork": True, "session_model_lock": True,
-    "reasoning_streaming": True,
+    "reasoning_streaming": True, "chat_stream_detach": True, "mcp_reload": True,  # ORB-520
     "admin_config_rw": False, "jobs_admin": False, "memory_write_api": False,
     "skills_api": True, "audio_api": False, "realtime_voice": False,
     "session_continuity_header": "X-Hermes-Session-Id",
@@ -79,7 +79,8 @@ _CAPABILITY_ENDPOINTS = (
     ("session_chat", ("POST", "/api/sessions/{session_id}/chat")),
     ("session_chat_stream", ("POST", "/api/sessions/{session_id}/chat/stream")),
     ("session_model_lock", ("POST", "/api/sessions/{session_id}/model")),
-    ("session_context", ("GET", "/api/sessions/{session_id}/context")), ("session_compress", ("POST", "/api/sessions/{session_id}/compress")))
+    ("session_context", ("GET", "/api/sessions/{session_id}/context")), ("session_compress", ("POST", "/api/sessions/{session_id}/compress")),
+    ("mcp_reload", ("POST", "/api/mcp/reload", "mcp_reload")))
 
 
 def _approval_event_choices(*, smart_denied: bool, allow_session: bool, allow_permanent: bool) -> list[str]:
