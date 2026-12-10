@@ -3373,11 +3373,12 @@ def _candidate_rejected(
     Order matters: compressor-reported abort, no progress, empty transcript, superseded attempt. Each branch surfaces
     its own warning/telemetry; the caller releases the lease and returns the input unchanged when True.
     """
-    # Aborted compression returns input unchanged: surface the error, skip rotation
-    # (no session ended); auto-compress callers detect no-op via equal lengths.
+    # Aborted compression returns input unchanged: surface the error, skip rotation (no session ended). A failed
+    # summary proves nothing about size, so it publishes the transient-block signal: preflight sends as-is, overflow defers.
     if getattr(agent.context_compressor, "_last_compress_aborted", False):
         _summary_error = getattr(agent.context_compressor, "_last_summary_error", None)
         _err = _summary_error or "unknown error"
+        agent._compression_blocked_transient = "summary_failed"
         if getattr(agent, "_last_compression_summary_warning", None) != _err:
             agent._last_compression_summary_warning = _err
             agent._emit_warning(
@@ -3826,10 +3827,9 @@ def _begin_compression_attempt(
     # Clear the lock-skip signal at the VERY TOP, before the codex route and the breaker gates below can
     # early-return (per-attempt state rule, #58630/#69853). A stale ``True``/holder value from a prior
     # lock-skip must never make a later breaker/codex no-op look like lock contention to the automatic-path
-    # consumers (compression_deferred, #49874) — the second clear before lock acquisition below stays for
-    # the same reason it was added in #69870 and is simply idempotent now.
-    # Transient-block signal (#97488): cleared with the same per-attempt rule; set by the breaker gates
-    # below when a TRANSIENT guard (cooldown / structural backoff) no-ops this pass.
+    # consumers (compression_deferred, #49874); the second clear before lock acquisition below is idempotent.
+    # Transient-block signal (#97488): cleared with the same per-attempt rule; set by the breaker gates below
+    # when a TRANSIENT guard (cooldown / structural backoff) no-ops this pass, or by a failed summary (ORB-504).
     agent._compression_blocked_transient = None
     started_at = time.monotonic()
     attempt_id = uuid.uuid4().hex
