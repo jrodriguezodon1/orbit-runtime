@@ -108,6 +108,43 @@ class TestBackgroundDispatch:
                     run_release.set()
                 _take_completion(res["delegation_id"])
 
+    def test_apiserver_history_consumer_dispatches_in_background(self, monkeypatch):
+        """ORB-535: a Hub chat turn (api_server, push off, server history declared) must get a
+        handle at once, not run the whole job inline until the 420 s tool timeout. The
+        completion carries the chat's session id so the gateway persists it for the next turn."""
+        from gateway.session_context import clear_session_vars, set_session_vars
+
+        run_started = threading.Event()
+        run_release = threading.Event()
+
+        def slow_run_one_job(job, **kw):
+            run_started.set()
+            assert run_release.wait(timeout=5.0)
+            return True
+
+        monkeypatch.setenv("HERMES_SESSION_ID", "api_hub_sid")
+        tokens = set_session_vars(platform="api_server", chat_id="api_hub_sid", session_key="api_hub_sid",
+                                  session_id="api_hub_sid", async_delivery=False,
+                                  session_history_delivery="1")
+        try:
+            with patch("tools.cronjob_tools.claim_job_for_fire", side_effect=lambda jid, **kw: {**_job(jid), "fire_claim": {"by": "bg-owner"}}), \
+                 patch("cron.scheduler.run_one_job", side_effect=slow_run_one_job), \
+                 patch("tools.cronjob_tools.get_job",
+                       return_value={"last_status": "ok", "last_error": None}):
+                res = _try_dispatch_background_run(_job('job-bg-hub'), session_id="api_hub_sid")
+                try:
+                    assert res is not None
+                    assert res["dispatched"] is True
+                    assert res["delegation_id"]
+                    assert run_started.wait(timeout=5.0), "job never started in background"
+                finally:
+                    run_release.set()
+                evt = _take_completion(res["delegation_id"])
+        finally:
+            clear_session_vars(tokens)
+        assert evt["type"] == "async_delegation"
+        assert evt["origin_session_id"] == "api_hub_sid"
+
     def test_completion_event_reaches_shared_queue(self):
         """The finished run pushes a type='async_delegation' event carrying
         the job outcome onto process_registry.completion_queue."""
@@ -265,6 +302,21 @@ class TestSyncFallbacks:
                        return_value=False):
                 res = _try_dispatch_background_run(_job('job-bg-06'))
         assert res is None
+
+    def test_apiserver_without_history_consumer_falls_back_to_sync(self):
+        """An api_server turn that declares no server-history consumer has no reader for a
+        detached completion, so the run stays inline."""
+        from gateway.session_context import clear_session_vars, set_session_vars
+
+        tokens = set_session_vars(platform="api_server", chat_id="sid-nohist", session_key="sid-nohist",
+                                  session_id="sid-nohist", async_delivery=False)
+        try:
+            with patch("agent.subagents.background.dispatch_async_delegation") as m_disp:
+                res = _try_dispatch_background_run(_job('job-bg-06b'), session_id="sid-nohist")
+        finally:
+            clear_session_vars(tokens)
+        assert res is None
+        m_disp.assert_not_called()
 
     def test_pool_at_capacity_runs_inline(self):
         """A rejected dispatch must not strand the already-taken claim."""
