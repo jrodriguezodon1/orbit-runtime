@@ -51,7 +51,7 @@ _STATIC_FEATURE_FLAGS = {
     "run_approval_response": True, "tool_progress_events": True, "approval_events": True,
     "session_resources": True, "model_options": True, "session_chat": True,
     "session_chat_streaming": True, "session_fork": True, "session_model_lock": True,
-    "reasoning_streaming": True, "chat_stream_detach": True, "mcp_reload": True,  # ORB-520
+    "reasoning_streaming": True, "chat_stream_detach": True, "mcp_reload": True, "activity_status": True,  # ORB-520
     "admin_config_rw": False, "jobs_admin": False, "memory_write_api": False,
     "skills_api": True, "audio_api": False, "realtime_voice": False,
     "session_continuity_header": "X-Hermes-Session-Id",
@@ -80,7 +80,8 @@ _CAPABILITY_ENDPOINTS = (
     ("session_chat_stream", ("POST", "/api/sessions/{session_id}/chat/stream")),
     ("session_model_lock", ("POST", "/api/sessions/{session_id}/model")),
     ("session_context", ("GET", "/api/sessions/{session_id}/context")), ("session_compress", ("POST", "/api/sessions/{session_id}/compress")),
-    ("mcp_reload", ("POST", "/api/mcp/reload", "mcp_reload")))
+    ("mcp_reload", ("POST", "/api/mcp/reload", "mcp_reload")),
+    ("activity_status", ("GET", "/api/status/activity", "activity_status")))
 
 
 def _approval_event_choices(*, smart_denied: bool, allow_session: bool, allow_permanent: bool) -> list[str]:
@@ -114,7 +115,8 @@ except ImportError:
 from gateway.config import Platform, PlatformConfig
 from gateway.display_config import resolve_display_setting
 from gateway.platforms import (api_server_room_dispatch as _room_dispatch, api_server_room_grants as _room_grants,
-    api_server_runs as _api_runs, api_server_session_context as _session_context, api_server_detach as _api_detach)
+    api_server_runs as _api_runs, api_server_session_context as _session_context, api_server_detach as _api_detach,
+    api_server_activity as _api_activity)
 from gateway.platforms import api_server_drain as _api_drain
 from gateway.platforms.api_server_openai_routes import OpenAICompatRoutesMixin
 from gateway.platforms.api_server_memory_sessions import ApiServerMemorySessions
@@ -1584,7 +1586,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             ("POST", "/api/jobs/{job_id}/resume", self._handle_resume_job),
             ("POST", "/api/jobs/{job_id}/run", self._handle_run_job)]
         routes.extend(_room_grants._http_routes(self) + _session_context._http_routes(self))
-        routes.extend(_api_runs._http_routes(self) + _api_detach._http_routes(self))
+        routes.extend(_api_runs._http_routes(self) + _api_detach._http_routes(self) + _api_activity._http_routes(self))
         if _CRON_AVAILABLE:
             # Chronos fire webhook (NAS -> agent): authenticated by a NAS-minted JWT.
             routes.append(("POST", "/api/cron/fire", self._handle_cron_fire))
