@@ -175,6 +175,8 @@ class MessageEvent:
     _adapter_drains_after: bool = field(default=False, init=False, repr=False, compare=False)
     _claimed_owner: Optional[tuple[str, Any]] = field(default=None, init=False, repr=False, compare=False)
     _turn_marker_handoff: bool = field(default=False, init=False, repr=False, compare=False)
+    # An API client's own turn: internal only for trust (session_ingress), persisted as a user row (ORB-487).
+    _api_client_turn: bool = field(default=False, init=False, repr=False, compare=False)
 
     def set_turn_origin(self, origin: Any) -> None:
         """Name the Hermes producer of this event's input; any value outside ``TURN_ORIGINS`` is none."""

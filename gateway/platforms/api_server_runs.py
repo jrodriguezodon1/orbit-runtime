@@ -728,12 +728,17 @@ async def run_internal_session_turn(self, *, session_id: str, text: str, profile
                 model_alias=self._model_name)
             if err is not None:
                 raise RuntimeError(f"internal wake route conflict for session {resolved!r}")
-            await self._run_agent(
-                user_message=text, conversation_history=history, session_id=resolved,
-                gateway_session_key=None, **overrides, route=route, requested_runtime={},
-                route_source="global", session_history_delivery="1",
-                notification_category=notification_category,
-            )
+            from gateway.session_api_turn import api_turn_origin
+            origin = api_turn_origin.set("wake")  # a wake, not a person's turn (ORB-487)
+            try:
+                await self._run_agent(
+                    user_message=text, conversation_history=history, session_id=resolved,
+                    gateway_session_key=None, **overrides, route=route, requested_runtime={},
+                    route_source="global", session_history_delivery="1",
+                    notification_category=notification_category,
+                )
+            finally:
+                api_turn_origin.reset(origin)
             return
         raise RuntimeError(
             f"internal wake gave up for session {session_id} after {attempts} attempts: {last_err}")

@@ -20,6 +20,9 @@ from persistence.core.canonical import canonical_json
 from persistence.core.errors import AuthorityRefusal
 
 api_execution: ContextVar[dict | None] = ContextVar('api_execution', default=None)
+# 'wake' while gateway.wake runs a background turn through the API door: its admission records the origin so
+# the turn stays an internal_notification, unlike a client's own turn (ORB-487).
+api_turn_origin: ContextVar[str] = ContextVar('api_turn_origin', default='')
 _SETTINGS_PREFIX = 'gateway.api.settings.v1.'
 # Request-owned sinks an API observer may register for its admission's execution.
 _OBSERVER_KEYS = ('stream_delta_callback', 'tool_start_callback', 'tool_complete_callback',
@@ -61,8 +64,9 @@ def check_api_turn(authority, ref, payload):
         # 'browser_control' is accepted and ignored: admissions persisted while the removed
         # browser-extension control existed may carry it and must still recover.
         if (set(data) - {'history', 'settings', 'turn_author', 'media', 'run_owner_scope', 'browser_control',
-                         'relay_metadata', 'resume_unanswered'}
+                         'relay_metadata', 'resume_unanswered', 'origin'}
                 or data.get('resume_unanswered', True) is not True
+                or data.get('origin', 'wake') != 'wake'
                 or not {'history', 'settings'} <= set(data)
                 or not isinstance(data.get('relay_metadata', {}), dict)
                 or (data['history'] is not None and not isinstance(data['history'], list))
@@ -196,6 +200,8 @@ def admit_api_steps(adapter, **kwargs):
         # The request's Relay metadata rides the admission to the turn it describes (main passed it
         # to ``run_conversation``); it is client JSON, so it is part of the exact-retry identity.
         payload['api_turn_v1']['relay_metadata'] = kwargs['relay_metadata']
+    if api_turn_origin.get() == 'wake':
+        payload['api_turn_v1']['origin'] = 'wake'
     request_id = kwargs.get('request_id') or kwargs.get('active_run_id') or uuid.uuid4().hex
     if not isinstance(kwargs['user_message'], list):
         return (yield from _admit_api_payload(authority, adapter, sid, request_id, payload, settings, declared_key, kwargs))
@@ -546,6 +552,9 @@ def wire_api_observers(agent, owner, want_interim):
     def tool_progress_callback(event_type, *args, **kwargs):
         if event_type in ('tool.started', 'tool.completed'):
             publish_api_tool_progress(authority, session_id, generation, event_type, *args, **kwargs)
+        elif event_type == 'reasoning.available':
+            # The per-call reasoning summary (``_thinking``), as the direct path's progress sink got it (ORB-502).
+            publish('tool_progress_callback', event_type, *args, **kwargs)
         if progress is not None:
             return progress(event_type, *args, **kwargs)
     agent.reasoning_callback = lambda text: publish('reasoning_callback', text)

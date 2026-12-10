@@ -3083,16 +3083,16 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             if event_type == "reasoning.available":
                 events.enqueue("tool.progress", {"message_id": message_id, "tool_name": tool_name or "_thinking", "delta": preview or ""})
             elif event_type in {"tool.started", "tool.completed", "tool.failed"}:
-                event_name = (
-                    "tool.failed"
-                    if event_type == "tool.completed" and kwargs.get("is_error")
-                    else event_type
-                )
+                event_name = "tool.failed" if event_type == "tool.completed" and kwargs.get("is_error") else event_type
                 events.enqueue(event_name, {"message_id": message_id, "tool_name": tool_name, "preview": preview, "args": args})
 
+        def _reasoning(text: str) -> None:
+            # Live reasoning as ``_reasoning_live`` progress; the session authority makes it this request's observer (ORB-502).
+            if text:
+                events.enqueue("tool.progress", {"message_id": message_id, "tool_name": "_reasoning_live", "delta": text})
+
         def _commentary(text: str, *, already_streamed: bool = False) -> None:
-            # Mid-turn assistant commentary (Codex ``phase="commentary"``, text beside tool calls)
-            # as its own typed event — never folded into ``assistant.completed`` (#67580).
+            # Mid-turn commentary (Codex ``phase="commentary"``) as its own event, never in ``assistant.completed`` (#67580).
             if isinstance(text, str) and text.strip():
                 events.enqueue("assistant.commentary", {
                     "message_id": message_id, "text": text, "already_streamed": bool(already_streamed)})
@@ -3110,7 +3110,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
                 result, usage = await self._run_agent(
                     conversation_history=history, stream_delta_callback=_delta,
                     tool_progress_callback=_tool_progress, interim_assistant_callback=_commentary,
-                    active_run_id=run_id, approval_notify_callback=approval_notify,
+                    active_run_id=run_id, approval_notify_callback=approval_notify, reasoning_callback=_reasoning,
                     approval_session_key=run_id, **ctx["run_kwargs"])
                 await events.flush()
                 is_dict = isinstance(result, dict)

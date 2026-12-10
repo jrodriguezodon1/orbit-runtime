@@ -1007,12 +1007,21 @@ class OpenAICompatRoutesMixin:
                 agent_task, agent_ref, session_id=(provided_session_id or session_id),
                 gateway_session_key=gateway_session_key)
 
+        # gateway.wake's self-post marks its turn a wake (presentation only, like the category above): the admission
+        # records origin 'wake', so it stays an internal_notification rather than a person's turn (ORB-487).
+        wake = bool(provided_session_id) and body.get("hermes_wake") is True
+
         async def _compute_completion():
-            return await self._run_agent(**run_kwargs)
+            from gateway.session_api_turn import api_turn_origin
+            origin = api_turn_origin.set("wake" if wake else "")
+            try:
+                return await self._run_agent(**run_kwargs)
+            finally:
+                api_turn_origin.reset(origin)
         outcome, err = await self._run_idempotent(
             request, body, _compute_completion, log_label="chat completions",
             fingerprint_keys=["model", "provider", "model_options", "messages", "tools", "tool_choice", "stream",
-                              "hermes_notification_category"],
+                              "hermes_notification_category", "hermes_wake"],
             route="chat_completions",
         )
         if err is not None:
