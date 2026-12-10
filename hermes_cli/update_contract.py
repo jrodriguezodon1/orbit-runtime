@@ -85,6 +85,10 @@ def evaluate_update_admission(project_root: Path) -> Optional[UpdateRefusal]:
     ``None`` means the install is eligible for in-place update (git checkout or unknown-but-
     mutable). Never raises; on any internal error it falls back to the heuristic layer only.
     """
+    from hermes_cli.orbit_update_lock import LOCKED_MESSAGE, update_locked
+
+    if update_locked():  # Orbit pins this agent's version (ORB-502)
+        return UpdateRefusal("orbit-locked", LOCKED_MESSAGE, "")
     if is_commit_build(project_root):
         return UpdateRefusal("commit-build", COMMIT_BUILD_UPDATE_MESSAGE, "")
 

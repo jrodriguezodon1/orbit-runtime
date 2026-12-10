@@ -1481,6 +1481,9 @@ class GatewaySlashCommandsMixin(
                 return t("gateway.update.platform_not_messaging")
         if is_managed():
             return f"✗ {format_managed_message(t('gateway.update.managed_action'))}"
+        from hermes_cli.orbit_update_lock import LOCKED_MESSAGE, update_locked
+        if update_locked():  # Orbit pins this agent's version (ORB-502)
+            return LOCKED_MESSAGE
 
         project_root = Path(project_root_str())
 

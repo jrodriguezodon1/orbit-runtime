@@ -2130,6 +2130,10 @@ def cmd_update(args):
     # _old_updater.in_historical_update(); historical on-disk updaters do not
     # declare this local, so only they hand off through retired shims.
     _hermes_current_updater_frame = True
+    from hermes_cli.orbit_update_lock import LOCKED_EXIT, LOCKED_MESSAGE, update_locked
+    if update_locked():  # Orbit pins this agent's version: refuse before anything runs (ORB-502)
+        print(LOCKED_MESSAGE)
+        sys.exit(LOCKED_EXIT)
     from hermes_cli.update_owning_install import retarget_to_owning_install
 
     retarget_to_owning_install(PROJECT_ROOT)
@@ -2141,11 +2145,7 @@ def cmd_update(args):
     # Cross-process mutual exclusion: dashboard Update button, Tauri updater
     # and this command all mutate one checkout; two at once strand it
     # half-updated. Shares the marker the Tauri/Electron updaters already use.
-    from hermes_cli.update_lock import (
-        UPDATE_EXIT_CONCURRENT,
-        UpdateLock,
-        describe_holder,
-    )
+    from hermes_cli.update_lock import UPDATE_EXIT_CONCURRENT, UpdateLock, describe_holder
 
     _update_lock = UpdateLock(install_root=PROJECT_ROOT)
     if not _update_lock.acquire():

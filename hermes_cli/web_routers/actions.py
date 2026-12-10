@@ -316,7 +316,10 @@ async def update_hermes(request: Request):
     escalate = body.get("escalate") is True
     raw_action_id = body.get("action_id")
     expected_action_id = raw_action_id.strip() if isinstance(raw_action_id, str) and raw_action_id.strip() else None
+    from hermes_cli.orbit_update_lock import LOCKED_MESSAGE, update_locked
 
+    if update_locked():  # Orbit pins this agent's version (ORB-502); escalate/force included
+        return _update_refused("update_locked", LOCKED_MESSAGE, "")
     if is_commit_build(_server_path("PROJECT_ROOT")):
         return _update_refused("commit-build", COMMIT_BUILD_UPDATE_MESSAGE, "")
 
@@ -476,6 +479,12 @@ async def check_hermes_update(force: bool = False, profile: Optional[str] = None
     the check completed, and for git installs that are behind, commits
     [{sha, summary, author, at}] (additive; existing consumers ignore them).
     """
+    from hermes_cli.orbit_update_lock import LOCKED_MESSAGE, update_locked
+
+    if update_locked():  # Orbit pins this agent's version (ORB-502)
+        return {"install_method": "managed-runtime", "current_version": get_version_info().derived_version,
+                "behind": None, "update_available": False, "can_apply": False, "update_command": "",
+                "message": LOCKED_MESSAGE}
     if is_commit_build(_server_path("PROJECT_ROOT")):
         return {
             "install_method": "desktop-app",

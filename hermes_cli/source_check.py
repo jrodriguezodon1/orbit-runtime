@@ -630,6 +630,10 @@ def check_for_updates(*, install_root: Path | None = None, home: Path | None = N
     Only the default (running installation) may use HERMES_REVISION. An explicit
     target must never inherit the host process's embedded revision or stamp.
     """
+    from hermes_cli.orbit_update_lock import LOCKED_MESSAGE, update_locked
+
+    if update_locked():  # Orbit pins this agent's version: no check, no banner (ORB-502)
+        return {"supported": False, "behind": None, "commits": [], "reason": "orbit-locked", "message": LOCKED_MESSAGE}
     from hermes_cli.config import get_project_root, require_readable_config_before_write
     from hermes_cli.steward import read_install_stamp
     from hermes_cli.update_channel import (
