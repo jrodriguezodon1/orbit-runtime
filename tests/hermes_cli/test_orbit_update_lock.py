@@ -52,7 +52,8 @@ def test_lock_is_any_non_empty_value(monkeypatch, value, expected):
     assert update_locked() is expected
 
 
-@pytest.mark.parametrize("flags", [{}, {"check": True}, {"gateway": True}, {"branch": "main"}])
+@pytest.mark.parametrize("flags", [{}, {"check": True}, {"gateway": True}, {"branch": "main"}, {"set_channel": "main"},
+                                   {"channel": "main"}])
 def test_locked_hermes_update_refuses_before_touching_git(locked, no_git, monkeypatch, capsys, flags):
     from hermes_cli import main
     monkeypatch.setattr("hermes_cli.update_owning_install.retarget_to_owning_install",
@@ -157,3 +158,9 @@ def test_locked_cli_update_slash_refuses(locked, capsys):
     cli._prompt_text_input_modal = Mock(side_effect=AssertionError("no confirmation prompt"))
     assert CLICommandsMixin._handle_update_command(cli) is False
     assert capsys.readouterr().out.strip() == MESSAGE
+
+
+def test_locked_channel_switch_refuses(locked, tmp_path):
+    from hermes_cli.update_channel import set_install_channel
+    with pytest.raises(ValueError, match="^This agent's version is managed by Orbit; it updates when Orbit updates it.$"):
+        set_install_channel("main", tmp_path)

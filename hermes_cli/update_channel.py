@@ -329,8 +329,11 @@ def set_install_channel(
     including Microsoft Store, rather than this configuration.
     Raises ``ValueError`` for an invalid channel or an OS-owned install.
     """
+    from hermes_cli.orbit_update_lock import LOCKED_MESSAGE, update_locked
     from hermes_cli.update_contract import COMMIT_BUILD_UPDATE_MESSAGE, is_commit_build
 
+    if update_locked():  # Orbit pins this agent's version: no channel switch either (ORB-502)
+        raise ValueError(LOCKED_MESSAGE)
     root = Path(project_root) if project_root is not None else install_root()
     if is_commit_build(root):
         raise ValueError(COMMIT_BUILD_UPDATE_MESSAGE)
