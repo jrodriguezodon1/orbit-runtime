@@ -173,8 +173,10 @@ def _persisted_action_id(log_dir: Path, name: str) -> Optional[str]:
 
 @router.post("/api/gateway/restart")
 async def restart_gateway(profile: Optional[str] = None):
-    """Kick off a ``hermes gateway restart --interrupt`` in the background: the user-commanded force
-    path that supersedes a drain (D6, 19b26244046), so live sessions do not refuse it."""
+    """Kick off a ``hermes gateway restart --interrupt`` in the background and return at once.
+    ``--interrupt`` only skips the CLI's live-sessions prompt (a terminal-less child would refuse);
+    the restart itself is the service's graceful one (SIGUSR1: in-flight turns finish, then
+    ``agent.restart_drain_timeout``), not a kill. See tests/hermes_cli/test_orbit_dashboard_restart.py."""
     with http_failure("Failed to spawn gateway restart", 500, "Failed to restart gateway"):
         proc, _reused = _spawn_gateway_restart(profile, interrupt=True)
     return {"ok": True, "pid": proc.pid, "name": "gateway-restart"}
