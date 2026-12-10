@@ -113,7 +113,7 @@ except ImportError:
 from gateway.config import Platform, PlatformConfig
 from gateway.display_config import resolve_display_setting
 from gateway.platforms import (api_server_room_dispatch as _room_dispatch, api_server_room_grants as _room_grants,
-    api_server_runs as _api_runs, api_server_session_context as _session_context)
+    api_server_runs as _api_runs, api_server_session_context as _session_context, api_server_detach as _api_detach)
 from gateway.platforms import api_server_drain as _api_drain
 from gateway.platforms.api_server_openai_routes import OpenAICompatRoutesMixin
 from gateway.platforms.api_server_memory_sessions import ApiServerMemorySessions
@@ -1583,7 +1583,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             ("POST", "/api/jobs/{job_id}/resume", self._handle_resume_job),
             ("POST", "/api/jobs/{job_id}/run", self._handle_run_job)]
         routes.extend(_room_grants._http_routes(self) + _session_context._http_routes(self))
-        routes.extend(_api_runs._http_routes(self))
+        routes.extend(_api_runs._http_routes(self) + _api_detach._http_routes(self))
         if _CRON_AVAILABLE:
             # Chronos fire webhook (NAS -> agent): authenticated by a NAS-minted JWT.
             routes.append(("POST", "/api/cron/fire", self._handle_cron_fire))
@@ -3066,7 +3066,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             model_lock=("accepted" if ctx["lock_active"] else ""))
         message_id = f"msg_{uuid.uuid4().hex}"
         run_id = f"run_{uuid.uuid4().hex}"
-        events = _SessionEventQueue(session_id, run_id)
+        events = _api_detach.detachable(self, ctx["body"], _SessionEventQueue(session_id, run_id), run_id)  # ORB-516
         queue, _event_payload = events.queue, events.payload
         # Claim ownership inside the request's profile scope before any run-keyed state
         # exists, so /v1/runs/{id}* control is confined to the starting profile.
@@ -3192,19 +3192,9 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
     async def _drain_session_stream_task_on_disconnect(
         self, run_id: str, task: asyncio.Task, *, interrupt_message: str, shield_wait: bool
     ) -> None:
-        """Preserve live run control refs until the executor-backed turn actually exits."""
-        agent = self._active_run_agents.get(run_id)
-        if agent is None:
-            if not task.done():
-                task.cancel()
-                with suppress(Exception):
-                    await task
-            return
-        with suppress(Exception):
-            agent.interrupt(interrupt_message)
-        if not task.done():
-            with suppress(Exception):
-                await (asyncio.shield(task) if shield_wait else task)
+        """Interrupt the turn on a client disconnect, unless it opted to run on (ORB-516)."""
+        await _api_detach.drain_on_disconnect(
+            self, run_id, task, interrupt_message=interrupt_message, shield_wait=shield_wait)
 
     @_require_auth
     async def _handle_session_model_lock(self, request: web.Request) -> web.Response:
