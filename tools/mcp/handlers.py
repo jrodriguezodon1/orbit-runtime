@@ -453,6 +453,50 @@ async def _track_inflight_rpc(server: Any, server_name: str, op: str, *, retry_s
             reasons.pop(task, None)
 
 
+def _asks_for_input(exc: BaseException) -> bool:
+    """The SDK's refusal of a result it was not told to accept: the server answered ``tools/call``
+    with an ``InputRequiredResult`` (SEP-2322) instead of a tool result."""
+    return isinstance(exc, RuntimeError) and "InputRequiredResult" in str(exc)
+
+
+async def _call_tool_resolving_input(session, server_name: str, tool_name: str, args: dict, extra: dict):
+    """``session.call_tool`` that answers a server asking for input mid-call (SEP-2322, ORB-669).
+
+    A server may answer ``tools/call`` with an ``InputRequiredResult``: it has not run the tool
+    and wants something first (Google Workspace asks for consent to a write this way). The plain
+    call raises on it. Here the call is issued again accepting that result, its embedded requests go
+    through the session's own callbacks (the same elicitation handler the server-initiated
+    ``elicitation/create`` uses, so the same approval decides), and the call is retried with the
+    answers until the server returns the tool result. The first call was not carried out, so
+    issuing it again repeats nothing. A stubbed session's non-awaitable passes through."""
+    call = session.call_tool(tool_name, arguments=args, **extra)
+    if not asyncio.iscoroutine(call):
+        return call
+    try:
+        return await call
+    except RuntimeError as exc:
+        if not _asks_for_input(exc):
+            raise
+    from mcp.client._input_required import run_input_required_driver  # health: allow PLC0415 -- only a server that asks needs it
+    from mcp.client.session import ClientRequestContext  # health: allow PLC0415 -- only a server that asks needs it
+
+    async def retry(responses, state):
+        return await session.call_tool(
+            tool_name, arguments=args, input_responses=responses, request_state=state, allow_input_required=True, **extra)
+
+    async def dispatch(key, request):
+        params = getattr(request, "params", None)
+        ctx = ClientRequestContext(session=session, request_id=key, meta=getattr(params, "meta", None))
+        return await session.dispatch_input_request(ctx, request)
+
+    first = await retry(None, None)
+    if type(first).__name__ != "InputRequiredResult":
+        return first
+    logger.info("MCP server '%s' asked for input before running %s; routing it through this client's callbacks",
+                server_name, tool_name)
+    return await run_input_required_driver(first, dispatch=dispatch, retry=retry)
+
+
 async def _call_tool_racing_stdio_death(server, server_name: str, tool_name: str, args: dict, progress_callback=None):
     """``session.call_tool`` that fails fast when the stdio child is/gets dead: pre-call (a dead
     child must not hold the slot for the full timeout) and mid-call (race against
@@ -468,7 +512,7 @@ async def _call_tool_racing_stdio_death(server, server_name: str, tool_name: str
     # A progress callback makes the SDK send ``_meta.progressToken``, the spec's opt-in for
     # ``notifications/progress``; without one the server must stay silent.
     extra = {"progress_callback": progress_callback} if progress_callback is not None else {}
-    _call_coro = server.session.call_tool(tool_name, arguments=args, **extra)
+    _call_coro = _call_tool_resolving_input(server.session, server_name, tool_name, args, extra)
     _watch_children = getattr(server, "_watch_stdio_children", None)
     if not (inspect.iscoroutinefunction(_watch_children) and asyncio.iscoroutine(_call_coro)):
         return await _call_coro if asyncio.iscoroutine(_call_coro) else _call_coro
